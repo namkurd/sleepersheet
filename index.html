@@ -204,7 +204,10 @@
 
 <div id="tip" class="tt" role="tooltip"></div>
 
+<script src="/shell/league-data.js"></script>
+<script src="league.js"></script>
 <script>
+var LEAGUE_LABEL = "DTF Club";
 (function () {
   "use strict";
 
@@ -873,7 +876,7 @@
     el.note.textContent = note;
     el.foot.textContent = "Data updates automatically from Sleeper" + (data.generated_at ? " · last refreshed " + new Date(data.generated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "") + ".";
     renderPlayoffs(years.length ? years : allYears(), isSingle, isAll);
-    document.title = "DTF Club – " + (isSingle ? season.season : isAll ? "All-Time" : "Combined") + " Win/Loss";
+    document.title = LEAGUE_LABEL + " – " + (isSingle ? season.season : isAll ? "All-Time" : "Combined") + " Win/Loss";
   }
 
   function headerSort(th) {
@@ -902,12 +905,26 @@
     if (e.key === "Enter" || e.key === " ") { var th = e.target.closest("th"); if (th) { e.preventDefault(); pHeaderSort(th); } }
   });
 
-  fetch("data/standings.json?t=" + Date.now(), { cache: "no-store" })
-    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  var OTHER = null;
+  try {
+    var _id = localStorage.getItem("dtf.league");
+    if (_id) (JSON.parse(localStorage.getItem("dtf.leagues") || "[]")).forEach(function (l) { if (String(l.id) === String(_id)) OTHER = l; });
+  } catch (e) {}
+  if (OTHER && !(window.DTFLeague && window.DTFLifetime)) OTHER = null;
+  if (OTHER) {
+    el.league.textContent = OTHER.name || "League";
+    LEAGUE_LABEL = OTHER.name || "League";
+    document.title = "Lifetime · " + LEAGUE_LABEL;
+    el.tbl.tBodies[0].innerHTML = '<tr><td class="msg" colspan="14">Loading ' + esc(LEAGUE_LABEL) + ' history from Sleeper…</td></tr>';
+  }
+  (OTHER
+    ? window.DTFLeague.raw(OTHER.id).then(function (raw) { return window.DTFLifetime.build(raw, OTHER.name); })
+    : fetch("data/standings.json?t=" + Date.now(), { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }))
     .then(function (d) {
       data = d;
-      loadReplays(d.seasons.filter(function (x) { return !x.playoff_only && x.season >= 2021; }).map(function (x) { return x.season; }));
-      if (d.league_name) el.league.textContent = d.league_name;
+      if (!OTHER) loadReplays(d.seasons.filter(function (x) { return !x.playoff_only && x.season >= 2021; }).map(function (x) { return x.season; }));
+      if (!OTHER && d.league_name) el.league.textContent = d.league_name;
       buildSlider();
       var r0 = parseHash();
       loI = r0[0]; hiI = r0[1];
