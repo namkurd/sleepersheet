@@ -4,7 +4,7 @@
 * Seasons up to `frozen_through` (data/history.json) come from the original Google Sheet and are never recomputed.
 * Every later season is pulled live from the Sleeper API (regular season only, completed weeks only).
 * Playoffs: 2013-2025 come from data/playoffs_history.json (the league's own head-to-heads; Sleeper's brackets never matched our
-  custom playoffs). Later seasons are read from Sleeper's winners bracket once the league is marked complete.
+  custom playoffs). Later seasons are read from Sleeper's winners bracket as each round finishes (byes are noted as soon as the bracket is set).
 * Rumbles: +1 for every team you outscore in a week, plus 9 more if you also beat your head-to-head opponent.
 
 Usage:
@@ -104,17 +104,26 @@ def roster_names(raw, owners):
     return names
 
 
-def live_playoff_games(year, raw, owners):
-    """Decided games from Sleeper's winners bracket, only once the season is marked complete (so a round in
-    progress is never shown as final). Same shape as the rows in data/playoffs_history.json."""
+def live_bracket(year, raw, owners, state=None):
+    """(games, byes) from Sleeper's winners bracket.
+
+    games: only the decided playoff games, i.e. matches with a winner and a loser, once their week is over (an earlier
+    week than the NFL week in progress, or the whole season marked complete), so a round in progress is never shown as final.
+    Bye slots, eliminated teams and the consolation bracket never appear: only winners-bracket matches are read.
+    byes: [{season, name}], the teams that skipped the first round (listed by roster id in a later round). Known as soon
+    as the bracket is set. Same game shape as the rows in data/playoffs_history.json."""
     league = raw["league"]
-    if league.get("status") != "complete":
-        return []
     bracket = get(f"/league/{league['league_id']}/winners_bracket") or []
+    if not bracket:
+        return [], []
     names = roster_names(raw, owners)
     pws = int(league["settings"].get("playoff_week_start") or 0)
     rounds = [int(m["r"]) for m in bracket if m.get("r")]
-    last_round = max(rounds) if rounds else 0
+    first_round, last_round = (min(rounds), max(rounds)) if rounds else (0, 0)
+    complete = league.get("status") == "complete"
+    cur_week = None
+    if state and int(state.get("league_season") or state.get("season") or 0) == year and state.get("season_type", "regular") != "off":
+        cur_week = int(state.get("week") or 0)
 
     def round_label(m):
         r = int(m["r"]) if m.get("r") else 0
@@ -123,18 +132,33 @@ def live_playoff_games(year, raw, owners):
         names_ = {1: "Semifinal", 2: "Quarterfinal"}  # counted back from the last round
         return names_.get(last_round - r, f"Round {r}") if r else "Playoffs"
 
+    played_r1 = set()
+    direct = []
+    for m in bracket:
+        r = int(m["r"]) if m.get("r") else 0
+        for key in ("t1", "t2"):
+            v = m.get(key)
+            if isinstance(v, int):
+                if r == first_round:
+                    played_r1.add(v)
+                else:
+                    direct.append(v)
+    byes = sorted({names[x] for x in direct if x not in played_r1 and x in names})
+
     games = []
     for m in bracket:
         wid, lid = m.get("w"), m.get("l")
         if wid is None or lid is None or wid not in names or lid not in names:
             continue  # round not decided (e.g. a bye slot)
         week = pws + int(m["r"]) - 1 if pws and m.get("r") else None
+        if not complete and (week is None or cur_week is None or week >= cur_week):
+            continue  # that week is still being played
         pts = {}
         if week and 1 <= week <= len(raw["weeks"]):
             pts = {x["roster_id"]: points(x) for x in raw["weeks"][week - 1] or []}
         games.append(dict(season=year, week=week, round=round_label(m), winner=names[wid], loser=names[lid],
                           winner_score=pts.get(wid), loser_score=pts.get(lid)))
-    return games
+    return games, [dict(season=year, name=n) for n in byes]
 
 
 def build_live_season(raw, year, state, owners):
@@ -350,10 +374,13 @@ def main():
     early_path = ROOT / "data" / "playoffs_early.json"   # 2010-2012: playoff results without scores, no regular season
     early = json.loads(early_path.read_text())["games"] if early_path.exists() else []
     playoff_games += early
+    playoff_byes = list(playoffs.get("byes", []))   # none before 2026: the 4-team playoffs had no byes
     if not args.offline:
         for year, raw in live["seasons"].items():
             if int(year) > playoffs["frozen_through"]:
-                playoff_games += live_playoff_games(int(year), raw, owners)
+                g_, b_ = live_bracket(int(year), raw, owners, live["state"])
+                playoff_games += g_
+                playoff_byes += b_
     playoff_games.sort(key=lambda g: (g["season"], g["week"] or 0))
 
     finished = []
@@ -375,6 +402,7 @@ def main():
         league_name=cfg["league_name"],
         seasons=sorted(finished + stubs, key=lambda s: -s["season"]),
         playoff_games=playoff_games,
+        playoff_byes=playoff_byes,
         all_time=dict(first_season=finished[0]["season"], last_season=finished[-1]["season"],
                        field_min_seasons=MIN_FIELD_SEASONS, field_rank_version=FIELD_RANK_VERSION,
                        rows=all_time(finished, prev_all_time_by_name)),

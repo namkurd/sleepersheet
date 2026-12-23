@@ -479,6 +479,7 @@ var LEAGUE_LABEL = "DTF Club";
     { k: "name",  label: "Team",       tip: "Trophies: championships won. Silver medals: runner-up finishes. Gold 1: top seed. Poop: sacko.", dir: "asc" },
     { k: "seasons", label: "Seasons",  tip: "Seasons played (among the seasons with playoff results in the selected years)", dir: "desc", cls: "sep" },
     { k: "apps",  label: "Playoff Apps", tip: "Playoff appearances: seasons in which the team made the playoffs (at most one per season)", dir: "desc" },
+    { k: "byes",  label: "Byes",       tip: "First-round byes: seasons in which the team was seeded high enough to skip the first playoff round", dir: "desc" },
     { k: "w",     label: "Playoff W",  tip: "Playoff wins", dir: "desc", cls: "sep" },
     { k: "l",     label: "Playoff L",  tip: "Playoff losses", dir: "asc" },
     { k: "pct",   label: "W%",         tip: "Playoff win percentage", dir: "desc" },
@@ -558,6 +559,7 @@ var LEAGUE_LABEL = "DTF Club";
       }).join("\n");
     }
     if (col === "apps") return "Made the playoffs (" + r.apps + " of " + r.seasons + "):\n" + (yearRanges(r.app_years) || "never");
+    if (col === "byes") return "First-round byes (" + r.byes + "):\n" + (yearRanges(r.bye_years) || "never");
     if (col === "seasons") return "Seasons played (" + r.seasons + "):\n" + yearRanges(r.season_years);
     var wantWin = col === "w";
     var gs = (r.games || []).filter(function (g) { return g.win === wantWin; });
@@ -581,7 +583,13 @@ var LEAGUE_LABEL = "DTF Club";
   function aggregatePlayoffs(years) {
     var set = {}; years.forEach(function (y) { set[y] = true; });
     var agg = {}, games = 0, champ = {}, seenPf = {};
-    function newTeam(name) { return { name: name, w: 0, l: 0, pf: 0, pa: 0, yr: {}, games: [], appSet: {}, seaSet: {} }; }
+    function newTeam(name) { return { name: name, w: 0, l: 0, pf: 0, pa: 0, yr: {}, games: [], appSet: {}, seaSet: {}, byeSet: {} }; }
+    // A team with a first-round bye plays no game that round, so it has no row yet: it still made the playoffs.
+    (data.playoff_byes || []).forEach(function (b) {
+      if (!set[b.season]) return;
+      var r = agg[b.name] || (agg[b.name] = newTeam(b.name));
+      r.byeSet[b.season] = true; r.appSet[b.season] = true; r.seaSet[b.season] = true;
+    });
     (data.playoff_games || []).forEach(function (g) {
       if (!set[g.season]) return;
       games++;
@@ -649,8 +657,9 @@ var LEAGUE_LABEL = "DTF Club";
       r.titles = r.title_list.length; r.silver = r.silver_list.length;
       var desc = function (o) { return Object.keys(o).map(Number).sort(function (a, b) { return b - a; }); };
       r.app_years = desc(r.appSet); r.season_years = desc(r.seaSet);
+      r.bye_years = desc(r.byeSet); r.byes = r.bye_years.length;
       r.apps = r.app_years.length; r.seasons = r.season_years.length;
-      delete r.appSet; delete r.seaSet;
+      delete r.appSet; delete r.seaSet; delete r.byeSet;
       r.pf = round2(r.pf); r.pa = round2(r.pa);
       r.pct = (r.w + r.l) ? r.w / (r.w + r.l) : null;
       r.by_year = Object.keys(r.yr).map(function (y) { var o = r.yr[y]; o.pf = round2(o.pf); o.pa = round2(o.pa); return o; })
@@ -690,7 +699,7 @@ var LEAGUE_LABEL = "DTF Club";
     if (!r || !r.by_year) return;
     var isP = bd.getAttribute("data-t") === "p";
     el.tip.style.maxWidth = isP ? "380px" : "";
-    setTip(isP && (col === "w" || col === "l" || col === "titles" || col === "silver" || col === "apps" || col === "seasons" || col === "seed" || col === "sacko") ? playoffTip(r, col) : tipLines(r.by_year, col));
+    setTip(isP && (col === "w" || col === "l" || col === "titles" || col === "silver" || col === "apps" || col === "seasons" || col === "byes" || col === "seed" || col === "sacko") ? playoffTip(r, col) : tipLines(r.by_year, col));
     el.tip.style.display = "block";
     positionTip(bd);
   }
@@ -765,7 +774,8 @@ var LEAGUE_LABEL = "DTF Club";
     }).join("") + "</tr>";
     function pv(text, col, r) {
       if ((col === "w" || col === "l") && !(r.w + r.l)) return text;
-      if (!multi && col !== "w" && col !== "l" && col !== "titles" && col !== "silver") return text;
+      if (!multi && col !== "w" && col !== "l" && col !== "titles" && col !== "silver" && col !== "byes") return text;
+      if (col === "byes" && !r.byes) return text;
       return '<span class="bd" data-t="p" data-name="' + esc(r.name) + '" data-col="' + col + '">' + text + "</span>";
     }
     function medal(col, r) {
@@ -779,12 +789,13 @@ var LEAGUE_LABEL = "DTF Club";
       return '<tr><td class="who">' + esc(r.name) + (medals ? '<span class="medals">' + medals + "</span>" : "") + "</td>" +
         '<td class="sep">' + pv(r.seasons, "seasons", r) + "</td>" +
         "<td>" + pv(r.apps, "apps", r) + "</td>" +
+        "<td>" + pv(r.byes, "byes", r) + "</td>" +
         '<td class="sep">' + pv(r.w, "w", r) + "</td>" +
         "<td>" + pv(r.l, "l", r) + "</td>" +
         "<td>" + pct(r.pct) + "</td>" +
         '<td class="sep">' + (r.w + r.l ? pv(num1(r.pf), "pf", r) : "–") + "</td>" +
         "<td>" + (r.w + r.l ? pv(num1(r.pa), "pa", r) : "–") + "</td></tr>";
-    }).join("") : '<tr><td class="msg" colspan="8">No playoff games in ' + (isSingle ? "the " + years[0] + " season yet." : "this selection yet.") + "</td></tr>";
+    }).join("") : '<tr><td class="msg" colspan="9">No playoff games in ' + (isSingle ? "the " + years[0] + " season yet." : "this selection yet.") + "</td></tr>";
     var yrsSorted = years.slice().sort(function (a, b) { return a - b; });
     var span = yrsSorted[0] === yrsSorted[yrsSorted.length - 1] ? String(yrsSorted[0]) : yrsSorted[0] + "–" + yrsSorted[yrsSorted.length - 1];
     el.pStatus.innerHTML = "<span>" + span + " · " + agg.games + (agg.games === 1 ? " playoff game" : " playoff games") + "</span>";
