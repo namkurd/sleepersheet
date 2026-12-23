@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-15T14:23:45+00:00",
+ "generated_at": "2026-12-23T05:58:02+00:00",
  "league_name": "DTF Club",
  "seasons": [
   {
@@ -4099,6 +4099,16 @@
    "loser": "Aidan",
    "winner_score": 202.0,
    "loser_score": 120.0
+  }
+ ],
+ "playoff_byes": [
+  {
+   "season": 2026,
+   "name": "Ben"
+  },
+  {
+   "season": 2026,
+   "name": "Steven"
   }
  ],
  "all_time": {
