@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-23T05:58:02+00:00",
+ "generated_at": "2026-12-23T13:44:54+00:00",
  "league_name": "DTF Club",
  "seasons": [
   {
@@ -4099,6 +4099,24 @@
    "loser": "Aidan",
    "winner_score": 202.0,
    "loser_score": 120.0
+  },
+  {
+   "season": 2026,
+   "week": 15,
+   "round": "Quarterfinal",
+   "winner": "Jake",
+   "loser": "Haan",
+   "winner_score": 167.12,
+   "loser_score": 153.33
+  },
+  {
+   "season": 2026,
+   "week": 15,
+   "round": "Quarterfinal",
+   "winner": "Stephanie",
+   "loser": "Ryan",
+   "winner_score": 204.72,
+   "loser_score": 127.56
   }
  ],
  "playoff_byes": [
